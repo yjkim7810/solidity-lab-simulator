@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solidity Lab Simulator - Ultimate Edition</title>
+    <style>
+        /* === 블록체인 네온 다크 테마 === */
+        :root {
+            --bg-deep: #0a0e27;
+            --bg-surface: #111633;
+            --bg-elevated: #1a1f4a;
+            --neon-cyan: #00d4ff;
+            --neon-purple: #7c3aed;
+            --neon-green: #10b981;
+            --neon-orange: #f59e0b;
+            --neon-red: #ef4444;
+            --neon-blue: #3b82f6;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            --text-code: #a5b4fc;
+            --console-bg: #050814;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
+        body { background-color: var(--bg-deep); color: var(--text-main); overflow: hidden; }
+
+        /* === 캔버스 배경 === */
+        #bg-canvas { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
+
+        /* === 애니메이션 === */
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes fadeOutRight { from { transform: translateX(0); opacity: 1; } to { transform: translateX(100%); opacity: 0; } }
+        @keyframes neonPulse { 0% { box-shadow: 0 0 5px var(--neon-cyan), inset 0 0 5px var(--neon-cyan); border-color: var(--neon-cyan); } 50% { box-shadow: 0 0 15px var(--neon-cyan), inset 0 0 10px var(--neon-cyan); border-color: #fff; } 100% { box-shadow: 0 0 5px var(--neon-cyan), inset 0 0 5px var(--neon-cyan); border-color: var(--neon-cyan); } }
+        @keyframes flashUpdate { 0% { background-color: rgba(124, 58, 237, 0.8); } 100% { background-color: rgba(124, 58, 237, 0); } }
+        .flash-update { animation: flashUpdate 1.5s ease-out; }
+
+        /* === SPA 뷰 === */
+        .view { display: none; height: 100vh; width: 100vw; position: relative; z-index: 1; animation: fadeIn 0.4s ease-out; }
+        .view.active { display: flex; flex-direction: column; }
+
+        /* === 런처 === */
+        #launcher { align-items: center; justify-content: center; background: radial-gradient(circle at center, rgba(17,22,51,0.8) 0%, rgba(10,14,39,0.95) 100%); backdrop-filter: blur(5px); }
+        .card-container { position: relative; display: flex; flex-direction: column; align-items: center; animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+        .chain-link { font-size: 24px; color: var(--neon-purple); margin-bottom: -15px; z-index: 2; text-shadow: 0 0 10px var(--neon-purple); animation: fadeIn 1s infinite alternate; }
+        .card { background: rgba(17, 22, 51, 0.85); border: 1px solid var(--bg-elevated); border-radius: 12px; padding: 30px; width: 380px; cursor: pointer; transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1); box-shadow: 0 10px 30px rgba(0,0,0,0.5); position: relative; overflow: hidden; backdrop-filter: blur(10px); }
+        .card:hover { transform: translateY(-8px); border-color: var(--neon-cyan); animation: neonPulse 1.5s infinite; }
+        .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+        .card h2 { color: var(--neon-cyan); font-size: 1.5rem; font-weight: 600; text-shadow: 0 0 10px rgba(0, 212, 255, 0.3); }
+        .difficulty { background: rgba(245, 158, 11, 0.2); color: var(--neon-orange); padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; border: 1px solid var(--neon-orange); }
+        .meta-info { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px; display: flex; align-items: center; gap: 8px; }
+        .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 25px; }
+        .tag { background: var(--bg-elevated); color: var(--neon-purple); padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-family: 'Consolas', monospace; border: 1px solid rgba(124, 58, 237, 0.3); }
+        .progress-wrapper { background: var(--bg-deep); height: 8px; border-radius: 4px; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--bg-elevated); }
+        .progress-bar { height: 100%; background: linear-gradient(90deg, var(--neon-cyan), var(--neon-purple)); width: 0%; transition: width 0.5s ease; position: relative; }
+        .progress-text { text-align: right; font-size: 0.8rem; color: var(--neon-green); font-weight: bold; margin-bottom: 5px; }
+        .shortcut { font-size: 0.8rem; color: var(--text-muted); text-align: center; margin-top: 15px; opacity: 0.7; }
+        .reset-btn { width: 100%; padding: 6px; margin-top: 10px; background: transparent; border: 1px solid var(--neon-red); color: var(--neon-red); border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s; }
+        .reset-btn:hover { background: rgba(239, 68, 68, 0.2); }
+
+        /* === 토스트 알림 === */
+        #toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+        .toast { display: flex; align-items: center; gap: 12px; min-width: 250px; padding: 12px 16px; border-radius: 8px; background: rgba(17, 22, 51, 0.95); border-left: 4px solid; box-shadow: 0 4px 12px rgba(0,0,0,0.5); backdrop-filter: blur(5px); color: #fff; font-size: 14px; animation: slideInRight 0.3s ease-out forwards; pointer-events: auto; }
+        .toast.fade-out { animation: fadeOutRight 0.3s ease-in forwards; }
+        .toast-success { border-color: var(--neon-green); }
+        .toast-error { border-color: var(--neon-red); }
+        .toast-warning { border-color: var(--neon-orange); }
+        .toast-info { border-color: var(--neon-cyan); }
+        .toast-icon { font-size: 18px; }
+
+        /* === Lab Layout === */
+        header { background: rgba(17, 22, 51, 0.95); padding: 12px 24px; border-bottom: 1px solid var(--neon-purple); display: flex; justify-content: space-between; align-items: center; box-shadow: 0 0 15px rgba(124, 58, 237, 0.2); z-index: 10; backdrop-filter: blur(5px);}
+        .tabs { display: flex; gap: 12px; }
+        .tab-btn { background: transparent; color: var(--text-muted); border: none; padding: 8px 16px; cursor: pointer; border-radius: 6px; font-size: 14px; transition: all 0.2s; font-weight: 500; display: flex; align-items: center; gap: 6px;}
+        .tab-btn:hover { color: var(--text-main); background: var(--bg-elevated); }
+        .tab-btn.active { color: var(--neon-cyan); background: rgba(0, 212, 255, 0.1); border: 1px solid rgba(0, 212, 255, 0.3); box-shadow: 0 0 10px rgba(0, 212, 255, 0.2); }
+        .tab-check { display: none; font-size: 12px; }
+        .tab-btn.completed .tab-check { display: inline-block; color: var(--neon-green); text-shadow: 0 0 5px var(--neon-green); }
+        
+        .lab-body { display: flex; flex: 1; overflow: hidden; }
+        .col { border-right: 1px solid var(--bg-elevated); display: flex; flex-direction: column; }
+        .col-editor { flex: 2; background: rgba(10, 14, 39, 0.9); position: relative; display: flex; flex-direction: column; }
+        .col-controls { flex: 1; min-width: 320px; background: rgba(17, 22, 51, 0.9); padding: 20px; overflow-y: auto; }
+        .col-interaction { flex: 1.2; min-width: 340px; background: rgba(17, 22, 51, 0.9); padding: 20px; overflow-y: auto; }
+        .col-header { font-weight: 600; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid var(--bg-elevated); color: var(--neon-purple); text-transform: uppercase; letter-spacing: 1px; font-size: 0.9rem; display: flex; justify-content: space-between;}
+
+        /* === 에디터 === */
+        .editor-toolbar { display: flex; justify-content: flex-end; padding: 8px 15px; background: rgba(17, 22, 51, 0.5); border-bottom: 1px solid var(--bg-elevated); gap: 10px; }
+        .tool-btn { background: transparent; color: var(--text-muted); border: 1px solid var(--text-muted); padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
+        .tool-btn:hover { color: var(--neon-cyan); border-color: var(--neon-cyan); background: rgba(0, 212, 255, 0.1); }
+        .editor-wrapper { display: flex; flex: 1; overflow: hidden; position: relative; }
+        .line-numbers { width: 50px; background: rgba(10, 14, 39, 0.5); color: #475569; text-align: right; padding: 15px 10px 15px 5px; font-family: 'Consolas', monospace; font-size: 15px; line-height: 1.6; overflow: hidden; user-select: none; border-right: 1px solid var(--bg-elevated); z-index: 5; }
+        .code-area { position: relative; flex: 1; overflow: hidden; }
+        .input-layer, .highlight-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; font-family: 'Consolas', monospace; font-size: 15px; line-height: 1.6; padding: 15px; margin: 0; border: none; white-space: pre; overflow-wrap: normal; tab-size: 4; }
+        .input-layer { color: transparent; background: transparent; caret-color: var(--text-main); z-index: 2; resize: none; outline: none; overflow: auto; }
+        .highlight-layer { color: var(--text-main); z-index: 1; pointer-events: none; overflow: hidden; }
+        .editor-footer { padding: 6px 15px; background: rgba(17, 22, 51, 0.5); border-top: 1px solid var(--bg-elevated); color: var(--neon-cyan); font-size: 12px; text-align: right; font-family: 'Consolas', monospace; }
+
+        .token-keyword { color: var(--neon-cyan); font-weight: bold; }
+        .token-type { color: var(--neon-purple); font-weight: bold; }
+        .token-string { color: var(--neon-green); }
+        .token-number { color: var(--neon-orange); }
+        .token-comment { color: var(--text-muted); font-style: italic; }
+        .token-function { color: var(--neon-blue); }
+
+        /* UI 패널 */
+        .info-box { background: rgba(26, 31, 74, 0.6); padding: 15px; border-radius: 8px; margin-bottom: 20px; font-size: 13px; border-left: 3px solid var(--neon-cyan); box-shadow: 0 4px 6px rgba(0,0,0,0.2); line-height: 1.5; }
+        select.interact-input { cursor: pointer; appearance: none; background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e"); background-repeat: no-repeat; background-position: right 10px center; background-size: 1em; }
+        select.interact-input option { background: var(--bg-surface); color: var(--text-main); }
+        button.action-btn { width: 100%; background: transparent; color: var(--neon-cyan); border: 1px solid var(--neon-cyan); padding: 12px; border-radius: 6px; cursor: pointer; margin-bottom: 12px; font-weight: bold; font-size: 14px; transition: all 0.3s; text-transform: uppercase; letter-spacing: 1px; }
+        button.action-btn:hover:not(:disabled) { background: rgba(0, 212, 255, 0.1); box-shadow: 0 0 15px rgba(0, 212, 255, 0.4); transform: translateY(-2px); }
+        button.action-btn#btn-deploy { color: var(--neon-purple); border-color: var(--neon-purple); }
+        button.action-btn#btn-deploy:hover:not(:disabled) { background: rgba(124, 58, 237, 0.1); box-shadow: 0 0 15px rgba(124, 58, 237, 0.4); }
+        button.action-btn:disabled { border-color: var(--bg-elevated); color: var(--text-muted); cursor: not-allowed; box-shadow: none; transform: none; }
+
+        /* 가이드 & 비교표 */
+        .step-guide { background: rgba(26, 31, 74, 0.5); border: 1px dashed var(--neon-purple); padding: 20px; border-radius: 8px; text-align: left; }
+        .step-title { text-align: center; color: var(--neon-cyan); font-weight: bold; font-size: 15px; margin-bottom: 20px; }
+        .step-item { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--text-muted); font-size: 14px; }
+        .step-num { display: flex; justify-content: center; align-items: center; width: 24px; height: 24px; background: var(--bg-surface); border: 1px solid var(--neon-purple); color: var(--neon-purple); border-radius: 50%; font-weight: bold; font-size: 12px; }
+        .guide-content ol { margin-left: 20px; margin-bottom: 12px; padding-left: 0; }
+        .guide-content li { margin-bottom: 6px; }
+        .guide-code { background: rgba(0,0,0,0.5); color: var(--text-code); padding: 2px 6px; border-radius: 4px; font-family: 'Consolas', monospace; font-size: 12px; border: 1px solid var(--bg-elevated); }
+        .compare-table { width: 100%; border-collapse: collapse; margin-top: 10px; margin-bottom: 12px; font-size: 11.5px; }
+        .compare-table th, .compare-table td { border: 1px solid var(--bg-elevated); padding: 6px; text-align: center; }
+        .compare-table th { background: rgba(124, 58, 237, 0.2); color: var(--neon-purple); font-weight: bold; }
+        .compare-table td { color: var(--text-muted); background: rgba(0, 0, 0, 0.2); }
+        .hint-btn { width: 100%; background: rgba(0, 212, 255, 0.1); color: var(--neon-cyan); border: 1px dashed var(--neon-cyan); padding: 8px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: all 0.2s; margin-top: 5px; }
+        .hint-btn:hover { background: rgba(0, 212, 255, 0.3); box-shadow: 0 0 10px rgba(0, 212, 255, 0.2); }
+
+        /* 인터랙션 패널 */
+        .contract-card { border: 1px solid var(--bg-elevated); background: rgba(10, 14, 39, 0.8); padding: 15px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); border-top: 3px solid var(--neon-purple); }
+        .contract-title { font-weight: bold; margin-bottom: 15px; color: var(--text-main); font-family: 'Consolas', monospace; }
+        .contract-addr { font-size: 11px; color: var(--text-muted); font-weight: normal; }
+        .state-viz-section { margin-bottom: 20px; border-bottom: 1px solid var(--bg-elevated); padding-bottom: 15px; }
+        .section-header { font-size: 12px; color: var(--neon-cyan); margin-bottom: 10px; font-weight: bold; }
+        .state-var-row { display: flex; align-items: center; padding: 8px; margin-bottom: 5px; background: rgba(17, 22, 51, 0.8); border-radius: 4px; border-left: 3px solid var(--neon-cyan); font-size: 13px; font-family: 'Consolas', monospace; transition: background-color 0.3s; }
+        .badge { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; margin-right: 8px; text-transform: uppercase; }
+        .badge-public { background: rgba(16, 185, 129, 0.2); color: var(--neon-green); border: 1px solid var(--neon-green); }
+        .badge-private { background: rgba(239, 68, 68, 0.2); color: var(--neon-red); border: 1px solid var(--neon-red); }
+        .state-val { margin-left: auto; color: var(--neon-orange); font-weight: bold; background: rgba(0,0,0,0.5); padding: 2px 8px; border-radius: 4px; }
+        input.interact-input { width: 100%; padding: 8px 10px; margin-bottom: 8px; background: rgba(10, 14, 39, 0.8); border: 1px solid var(--bg-elevated); color: var(--text-main); border-radius: 4px; font-family: 'Consolas', monospace; font-size: 12px; outline: none; transition: border 0.3s; }
+        input.interact-input:focus { border-color: var(--neon-cyan); }
+        .func-btn { background: rgba(16, 185, 129, 0.1); color: var(--neon-green); border: 1px solid var(--neon-green); padding: 8px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: all 0.2s; white-space: nowrap; }
+        .func-btn:hover { background: rgba(16, 185, 129, 0.2); box-shadow: 0 0 8px rgba(16, 185, 129, 0.4); }
+        .func-btn.write { background: rgba(245, 158, 11, 0.1); color: var(--neon-orange); border-color: var(--neon-orange); width: auto; }
+        .func-btn.write:hover { background: rgba(245, 158, 11, 0.2); box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
+        .func-row { display: flex; flex-direction: column; margin-bottom: 12px; border-left: 2px solid var(--bg-elevated); padding-left: 12px; }
+        .func-row-inputs { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+
+        /* === 글로벌 하단 콘솔 === */
+        #global-console { height: 250px; background: var(--console-bg); border-top: 1px solid var(--neon-purple); display: flex; flex-direction: column; flex-shrink: 0; transition: height 0.3s ease; z-index: 20; position: relative;}
+        #global-console.minimized { height: 35px; }
+        .console-header { display: flex; justify-content: space-between; align-items: center; padding: 5px 15px; background: rgba(26, 31, 74, 0.8); border-bottom: 1px solid var(--bg-elevated); cursor: pointer; height: 35px;}
+        .console-title { font-size: 13px; font-weight: bold; color: var(--text-main); display: flex; align-items: center; gap: 8px;}
+        .console-actions { display: flex; gap: 10px; }
+        .console-action-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; }
+        .console-action-btn:hover { color: var(--neon-cyan); }
+        
+        #console-logs { flex: 1; overflow-y: auto; padding: 10px; font-family: 'Consolas', monospace; font-size: 13px; line-height: 1.5; }
+        .log-item { margin-bottom: 4px; border-radius: 4px; overflow: hidden; }
+        .log-summary { padding: 6px 10px; display: flex; align-items: flex-start; gap: 8px; cursor: pointer; border-left: 3px solid transparent; }
+        .log-summary:hover { background: rgba(255,255,255,0.05); }
+        .log-time { color: #666; font-size: 11px; white-space: nowrap; margin-top: 2px;}
+        .log-icon { font-size: 14px; }
+        .log-msg { flex: 1; word-break: break-all; }
+        .log-details { display: none; padding: 10px 10px 10px 35px; background: rgba(0,0,0,0.3); border-top: 1px solid rgba(255,255,255,0.05); color: var(--text-muted); font-size: 12px; }
+        .log-item.expanded .log-details { display: block; }
+        
+        .log-success .log-summary { border-left-color: var(--neon-green); color: var(--neon-green); }
+        .log-error .log-summary { border-left-color: var(--neon-red); color: var(--neon-red); }
+        .log-warning .log-summary { border-left-color: var(--neon-orange); color: var(--neon-orange); }
+        .log-info .log-summary { border-left-color: var(--neon-cyan); color: var(--neon-cyan); }
+        .log-tx .log-summary { border-left-color: var(--neon-purple); color: #e2e8f0; }
+        .log-tx .log-icon { color: var(--neon-orange); }
+
+        /* === 도움말 모달 === */
+        #help-modal { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); z-index: 10000; display: none; justify-content: center; align-items: center; }
+        #help-modal.active { display: flex; animation: fadeIn 0.2s; }
+        .modal-content { background: var(--bg-surface); border: 1px solid var(--neon-cyan); border-radius: 8px; padding: 25px; width: 400px; box-shadow: 0 0 30px rgba(0,212,255,0.2); }
+        .modal-header { display: flex; justify-content: space-between; margin-bottom: 20px; font-weight: bold; color: var(--neon-cyan); font-size: 18px; }
+        .close-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 18px; }
+        .close-btn:hover { color: var(--neon-red); }
+        .shortcut-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .shortcut-table td { padding: 10px 5px; border-bottom: 1px solid var(--bg-elevated); }
+        .shortcut-key { color: var(--neon-orange); font-family: 'Consolas', monospace; background: rgba(0,0,0,0.3); padding: 3px 6px; border-radius: 4px; border: 1px solid var(--bg-elevated); }
+    </style>
+</head>
+<body>
+
+    <canvas id="bg-canvas"></canvas>
+
+    <div id="toast-container"></div>
+
+    <div id="help-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>⌨️ 키보드 단축키</span>
+                <button class="close-btn" onclick="toggleHelpModal()">✕</button>
+            </div>
+            <table class="shortcut-table">
+                <tr><td><span class="shortcut-key">1</span></td><td>Lab 1 이동</td></tr>
+                <tr><td><span class="shortcut-key">Escape</span></td><td>런처로 복귀 / 모달 닫기</td></tr>
+                <tr><td><span class="shortcut-key">Ctrl + Enter</span></td><td>현재 Lab 컴파일</td></tr>
+                <tr><td><span class="shortcut-key">Ctrl + Shift + D</span></td><td>현재 Lab 배포</td></tr>
+                <tr><td><span class="shortcut-key">Ctrl + `</span></td><td>콘솔 숨기기/보이기</td></tr>
+                <tr><td><span class="shortcut-key">Ctrl + /</span></td><td>단축키 도움말</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div id="launcher" class="view active">
+        <div class="card-container">
+            <div class="chain-link">⛓️</div>
+            <div class="card" id="lab1-card">
+                <div class="card-header">
+                    <h2>Lab 1: Hello Blockchain</h2>
+                    <span class="difficulty">기초 ★☆☆</span>
+                </div>
+                <div class="meta-info"><span>⏱️ 소요시간: ~15분</span></div>
+                <div class="tags">
+                    <span class="tag">Gas Sim</span><span class="tag">Regex Eval</span>
+                    <span class="tag">State Viz</span><span class="tag">VM</span>
+                </div>
+                <div class="progress-text" id="progress-text">0/3 Labs (0%)</div>
+                <div class="progress-wrapper"><div class="progress-bar" id="lab1-progress"></div></div>
+                <button class="reset-btn" onclick="resetProgress(event)">↺ 진행률 초기화</button>
+                <p class="shortcut">⌨️ 단축키: 숫자 '1'을 눌러 입장</p>
+            </div>
+            <div class="chain-link" style="margin-top: -15px; margin-bottom: 0;">⛓️</div>
+        </div>
+    </div>
+
+    <div id="lab1" class="view">
+        <header>
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="tab1">HelloWorld (기본) <span class="tab-check">✅</span></button>
+                <button class="tab-btn" data-tab="tab2">HelloWorld (확장) <span class="tab-check">✅</span></button>
+                <button class="tab-btn" data-tab="tab3">HelloNumber (도전) <span class="tab-check">✅</span></button>
+            </div>
+            <div style="font-size: 13px; color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
+                <span style="display:inline-block; width:8px; height:8px; background:var(--neon-green); border-radius:50%; box-shadow:0 0 5px var(--neon-green);"></span>
+                JS Virtual Machine <span id="vm-block-header">(Block: 1)</span>
+                <span style="margin-left:15px; opacity:0.6;">[ESC] 런처 복귀 | [Ctrl+/] 도움말</span>
+            </div>
+        </header>
+
+        <div class="lab-body">
+            <div class="col col-editor">
+                <div class="editor-toolbar">
+                    <button class="tool-btn" onclick="resetCode()">↺ 초기화</button>
+                    <button class="tool-btn" onclick="copyCode()">📋 복사</button>
+                </div>
+                <div class="editor-wrapper">
+                    <div class="line-numbers" id="line-numbers">1</div>
+                    <div class="code-area">
+                        <pre class="highlight-layer" id="highlight-layer"></pre>
+                        <textarea class="input-layer" id="code-editor" spellcheck="false" wrap="off"></textarea>
+                    </div>
+                </div>
+                <div class="editor-footer" id="cursor-pos">줄 1, 열 1</div>
+            </div>
+
+            <div class="col col-controls">
+                <div class="col-header">Deploy & Run</div>
+                
+                <div class="info-box">
+                    <strong>Account (msg.sender):</strong><br>
+                    <select id="account-select" class="interact-input" onchange="changeAccount(this.value)"></select>
+                    <div style="color: var(--neon-green); margin-top: 5px; font-weight: bold; font-family: monospace; font-size: 15px;" id="acc-balance">100.0000 ETH</div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 5px;"><span id="acc-nonce">Nonce: 0</span></div>
+                </div>
+
+                <div class="info-box" style="margin-bottom: 15px;">
+                    <strong style="font-size: 14px;">📝 실습 가이드:</strong><br>
+                    <div id="guide-content" class="guide-content" style="color: var(--text-main); font-size: 13px; line-height: 1.6; margin-top: 8px;"></div>
+                </div>
+
+                <button class="action-btn" id="btn-compile" onclick="compileCode()" title="단축키: Ctrl + Enter">Compile</button>
+                <button class="action-btn" id="btn-deploy" onclick="deployContract()" disabled title="단축키: Ctrl + Shift + D">Deploy</button>
+            </div>
+
+            <div class="col col-interaction">
+                <div class="col-header">Interaction</div>
+                <div id="deployed-contracts"></div>
+            </div>
+        </div>
+
+        <div id="global-console">
+            <div class="console-header" onclick="toggleConsole(event)">
+                <div class="console-title"><span>Terminal</span> <span style="color:var(--text-muted); font-size:11px; font-weight:normal;">(단축키: Ctrl + \`)</span></div>
+                <div class="console-actions">
+                    <button class="console-action-btn" onclick="clearConsole(event)" title="Clear Console">🚫 Clear</button>
+                    <button class="console-action-btn" id="console-toggle-icon">▼</button>
+                </div>
+            </div>
+            <div id="console-logs">
+                <div style="color:var(--text-muted); font-style:italic; padding:5px;">Welcome to Solidity Lab Simulator.</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // === Background Particle System ===
+        const canvas = document.getElementById('bg-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        let isAnimating = true;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = Math.random() * 2 + 0.5;
+                this.speedX = Math.random() * 0.5 - 0.25;
+                this.speedY = Math.random() * 0.5 - 0.25;
+                // 네온 계열 색상 (보라, 시안)
+                this.color = Math.random() > 0.5 ? 'rgba(124, 58, 237, ' : 'rgba(0, 212, 255, ';
+                this.alpha = Math.random() * 0.5 + 0.1;
+            }
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.reset();
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color + this.alpha + ')';
+                ctx.shadowBlur = 5;
+                ctx.shadowColor = this.color + '1)';
+                ctx.fill();
+            }
+        }
+
+        for (let i = 0; i < 70; i++) particles.push(new Particle());
+
+        function animate() {
+            if (!isAnimating) return requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            particles.forEach(p => { p.update(); p.draw(); });
+            requestAnimationFrame(animate);
+        }
+        animate();
+
+        document.addEventListener('visibilitychange', () => { isAnimating = !document.hidden; });
+
+        // === Toast System ===
+        const toastIcons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️', tx: '🔶' };
+        function showToast(type, msg) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            let icon = toastIcons[type] || 'ℹ️';
+            // tx 타입 맵핑 처리
+            let cssType = type === 'tx' ? 'info' : type; 
+            
+            toast.className = `toast toast-${cssType}`;
+            toast.innerHTML = `<span class="toast-icon">${icon}</span><span class="toast-msg">${msg}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.add('fade-out');
+                toast.addEventListener('animationend', () => toast.remove());
+            }, 3000);
+        }
+
+        // === Global Console System ===
+        function addLog(type, summary, detailsObj = null) {
+            const logsContainer = document.getElementById('console-logs');
+            const now = new Date();
+            const timeStr = `[${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}]`;
+            
+            const logItem = document.createElement('div');
+            logItem.className = `log-item log-${type}`;
+            
+            let icon = toastIcons[type] || 'ℹ️';
+            
+            let detailsHtml = '';
+            if (detailsObj) {
+                detailsHtml = `<div class="log-details">`;
+                for (const [key, value] of Object.entries(detailsObj)) {
+                    detailsHtml += `<div style="margin-bottom:3px;"><strong>${key}:</strong> <span style="color:var(--text-main)">${value}</span></div>`;
+                }
+                detailsHtml += `</div>`;
+            }
+
+            logItem.innerHTML = `
+                <div class="log-summary" onclick="this.parentElement.classList.toggle('expanded')">
+                    <span class="log-time">${timeStr}</span>
+                    <span class="log-icon">${icon}</span>
+                    <span class="log-msg">${summary}</span>
+                </div>
+                ${detailsHtml}
+            `;
+            
+            logsContainer.appendChild(logItem);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+        }
+
+        function toggleConsole(e) {
+            if(e && e.target.closest('.console-action-btn') && !e.target.closest('#console-toggle-icon')) return; // Clear 버튼 클릭 무시
+            const consoleEl = document.getElementById('global-console');
+            const icon = document.getElementById('console-toggle-icon');
+            consoleEl.classList.toggle('minimized');
+            icon.innerText = consoleEl.classList.contains('minimized') ? '▲' : '▼';
+        }
+
+        function clearConsole(e) {
+            if(e) e.stopPropagation();
+            document.getElementById('console-logs').innerHTML = '';
+            showToast('info', '콘솔이 초기화되었습니다.');
+        }
+
+        // === Keyboard Shortcuts ===
+        function toggleHelpModal() {
+            const modal = document.getElementById('help-modal');
+            modal.classList.toggle('active');
+        }
+
+        window.addEventListener('keydown', (e) => {
+            // 모달 닫기
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('help-modal');
+                if (modal.classList.contains('active')) {
+                    modal.classList.remove('active');
+                    return;
+                }
+            }
+
+            // Launcher 복귀
+            if (e.key === 'Escape' && window.location.hash === '#lab1') {
+                window.location.hash = '#launcher';
+            }
+            
+            // Lab 1 진입
+            if (e.key === '1' && window.location.hash !== '#lab1') {
+                document.getElementById('lab1-card').click();
+            }
+
+            // Ctrl 단축키
+            if (e.ctrlKey) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if(window.location.hash === '#lab1') compileCode();
+                }
+                if (e.key.toLowerCase() === 'd' && e.shiftKey) {
+                    e.preventDefault();
+                    if(window.location.hash === '#lab1' && !deployBtn.disabled) deployContract();
+                }
+                if (e.key === '/') {
+                    e.preventDefault();
+                    toggleHelpModal();
+                }
+                if (e.key === '`') {
+                    e.preventDefault();
+                    toggleConsole();
+                }
+            }
+        });
+
+        // === Progress System ===
+        let progressData = JSON.parse(localStorage.getItem('solidity_lab_progress_v2')) || { tab1: false, tab2: false, tab3: false };
+
+        function updateProgressUI() {
+            let completed = (progressData.tab1 ? 1 : 0) + (progressData.tab2 ? 1 : 0) + (progressData.tab3 ? 1 : 0);
+            const percentage = Math.round((completed / 3) * 100);
+            
+            document.getElementById('lab1-progress').style.width = percentage + '%';
+            document.getElementById('progress-text').innerText = `${completed}/3 Labs (${percentage}%)`;
+            if(percentage === 100) document.getElementById('progress-text').style.color = 'var(--neon-purple)';
+            else document.getElementById('progress-text').style.color = 'var(--neon-green)';
+
+            // 탭 체크 표시 업데이트
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const tabId = btn.dataset.tab;
+                if(progressData[tabId]) btn.classList.add('completed');
+                else btn.classList.remove('completed');
+            });
+        }
+
+        function markTabComplete() {
+            if (!progressData[currentTab]) {
+                progressData[currentTab] = true;
+                localStorage.setItem('solidity_lab_progress_v2', JSON.stringify(progressData));
+                updateProgressUI();
+                showToast('success', `🎉 Lab 완료: ${currentTab === 'tab1'?'HelloWorld':(currentTab==='tab2'?'확장':'HelloNumber')}`);
+            }
+        }
+
+        function resetProgress(e) {
+            e.stopPropagation();
+            if(confirm('진행률과 저장된 코드를 모두 초기화하시겠습니까?')) {
+                progressData = { tab1: false, tab2: false, tab3: false };
+                localStorage.removeItem('solidity_lab_progress_v2');
+                localStorage.removeItem('solidity_code_tab1');
+                localStorage.removeItem('solidity_code_tab2');
+                localStorage.removeItem('solidity_code_tab3');
+                updateProgressUI();
+                showToast('info', '진행률이 초기화되었습니다.');
+            }
+        }
+
+        // === Blockchain Engine ===
+        const BlockchainEngine = {
+            blockNumber: 1, gasPriceGwei: 20,
+            accounts: [
+                { address: '0x5B38Da6a701c568545dCfcB03FcB875f56beddC4', balance: 100, label: 'Account 1', nonce: 0 },
+                { address: '0xAb8483F64d9C6d1EcF9b849Ae677dD3315835cb2', balance: 100, label: 'Account 2', nonce: 0 },
+                { address: '0x4B20993Bc481177ec7E8f571ceCaE8A9e22C02db', balance: 100, label: 'Account 3', nonce: 0 },
+                { address: '0x78731D3Ca6b7E34aC0F824c42a7cC18A495cabaB', balance: 100, label: 'Account 4', nonce: 0 },
+                { address: '0x617F2E2fD72FD9D5503197092aC168c91465E7f2', balance: 100, label: 'Account 5', nonce: 0 },
+            ],
+            activeAccountIndex: 0
+        };
+
+        function initEngineUI() {
+            const select = document.getElementById('account-select');
+            select.innerHTML = '';
+            BlockchainEngine.accounts.forEach((acc, index) => {
+                let opt = document.createElement('option');
+                opt.value = index;
+                let shortAddr = acc.address.substring(0, 6) + '...' + acc.address.substring(38);
+                opt.innerText = `${acc.label} (${shortAddr})`;
+                select.appendChild(opt);
+            });
+            updateAccountUI();
+        }
+
+        function changeAccount(index) { BlockchainEngine.activeAccountIndex = parseInt(index); updateAccountUI(); }
+        function updateAccountUI() {
+            const acc = BlockchainEngine.accounts[BlockchainEngine.activeAccountIndex];
+            document.getElementById('acc-balance').innerText = acc.balance.toFixed(6) + ' ETH';
+            document.getElementById('acc-nonce').innerText = `Nonce: ${acc.nonce}`;
+            document.getElementById('vm-block-header').innerText = `(Block: ${BlockchainEngine.blockNumber})`;
+        }
+
+        function simulateTransaction(type) {
+            const acc = BlockchainEngine.accounts[BlockchainEngine.activeAccountIndex];
+            let gasUsed = 21000 + Math.floor(Math.random() * 25001); 
+            if(type === 'deploy') gasUsed += 150000; 
+            
+            const gasFeeETH = gasUsed * (BlockchainEngine.gasPriceGwei * 1e-9);
+
+            if (acc.balance < gasFeeETH) { 
+                showToast('error', "가스비가 부족합니다! (Out of Gas)"); 
+                addLog('error', 'Transaction Failed', { Reason: 'Out of Gas', Required: gasFeeETH + ' ETH', Balance: acc.balance.toFixed(6) });
+                return null; 
+            }
+            acc.balance -= gasFeeETH; acc.nonce += 1; BlockchainEngine.blockNumber += 1;
+            updateAccountUI();
+            
+            const txHash = "0x" + Array.from({length: 64}, () => Math.floor(Math.random()*16).toString(16)).join('');
+            return { hash: txHash, sender: acc.address, gasUsed: gasUsed, gasFeeETH: gasFeeETH.toFixed(8), block: BlockchainEngine.blockNumber, nonce: acc.nonce };
+        }
+
+        // === Editor Data ===
+        const defaultCodes = {
+            tab1: "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.26;\n\ncontract HelloWorld {\n    string public greet = \"Hello World\";\n}",
+            tab2: "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.26;\n\ncontract HelloWorld {\n    string private _greeting = \"Hello, World!\";\n\n    function greet() public view returns (string memory) {\n        return _greeting;\n    }\n\n    function setGreeting(string memory newGreeting) public {\n        _greeting = newGreeting;\n    }\n}",
+            tab3: "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.26;\n\ncontract HelloNumber {\n    int public number = 10;\n}"
+        };
+
+        const hintCodeTab3 = `// SPDX-License-Identifier: MIT\npragma solidity ^0.8.26;\n\ncontract HelloNumber {\n    int private _number = 10;\n\n    function getNumber() public view returns (int) {\n        return _number;\n    }\n\n    function setNumber(int newNumber) public {\n        _number = newNumber;\n    }\n}`;
+
+        function applyHint() {
+            if(confirm('정답 코드를 적용하시겠습니까?\n기존 코드는 덮어씌워집니다.')) {
+                document.getElementById('code-editor').value = hintCodeTab3;
+                updateEditor();
+                addLog('info', '힌트 코드가 적용되었습니다.');
+                showToast('info', '힌트 코드가 적용되었습니다.');
+            }
+        }
+
+        const guides = { 
+            tab1: `<ol><li>코드를 확인하세요. <span class="guide-code">string public greet</span></li><li><strong>컴파일</strong> (Ctrl+Enter)</li><li><strong>배포</strong> (Ctrl+Shift+D)</li><li>우측에서 <strong>greet</strong> 버튼 클릭!</li></ol><span style="color:var(--neon-green)">- 힌트: <span class="guide-code">public</span> 변수는 자동으로 getter 함수가 생성됩니다.</span>`, 
+            tab2: `<ol><li><span class="guide-code">private</span> 변수/함수 확인</li><li>컴파일 → 배포</li><li><span class="guide-code">greet()</span> 호출</li><li><span class="guide-code">setGreeting</span>으로 값 변경</li><li>다시 <span class="guide-code">greet()</span> 호출</li></ol><span style="color:var(--neon-orange)">- 힌트: 상태 변경은 가스를 소모합니다.</span>`, 
+            tab3: `<ol><li><span class="guide-code">int</span> 타입 변수 확인</li><li>컴파일 → 배포 → <span class="guide-code">number</span> 확인</li><li><strong>아래 도전과제</strong> 진행</li></ol><div style="margin-top:15px; border-top:1px dashed var(--bg-elevated); padding-top:10px;"><strong style="color:var(--neon-purple); font-size:14px;">🏆 [도전과제] public → private 변환</strong><table class="compare-table"><tr><th>특성</th><th>public</th><th>private</th></tr><tr><td>외부 접근</td><td>가능</td><td>불가</td></tr><tr><td>자동 getter</td><td>생성됨</td><td>직접 작성</td></tr></table><ul style="margin-left:20px; color:var(--text-muted); font-size:12px; margin-bottom:12px; padding-left:0;"><li style="margin-bottom:6px;"><span class="guide-code">number</span>를 <span class="guide-code">private _number</span>로 변경</li><li><span class="guide-code">getNumber()</span>, <span class="guide-code">setNumber()</span> 작성</li></ul><button class="hint-btn" onclick="applyHint()">💡 힌트 코드 보기/적용</button></div>` 
+        };
+
+        let currentTab = 'tab1';
+        let isCompiled = false;
+        let parsedContractABI = null; 
+        let contractState = {}; 
+
+        const editor = document.getElementById('code-editor');
+        const highlightLayer = document.getElementById('highlight-layer');
+        const lineNumbers = document.getElementById('line-numbers');
+        const cursorPos = document.getElementById('cursor-pos');
+        const deployBtn = document.getElementById('btn-deploy');
+        const deployedArea = document.getElementById('deployed-contracts');
+        const guideContent = document.getElementById('guide-content');
+
+        // --- Routing ---
+        function handleHash() {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            if(window.location.hash === '#lab1') { 
+                document.getElementById('lab1').classList.add('active'); 
+                loadTab(currentTab); 
+            } else { 
+                updateProgressUI(); 
+                document.getElementById('launcher').classList.add('active'); 
+            }
+        }
+        window.addEventListener('hashchange', handleHash);
+        document.getElementById('lab1-card').addEventListener('click', function() { 
+            this.style.animation = 'miningPulse 0.5s ease-in-out'; 
+            setTimeout(() => { window.location.hash = '#lab1'; this.style.animation = ''; }, 450); 
+        });
+
+        function renderPreDeployUI() {
+            deployedArea.innerHTML = `
+                <div class="step-guide">
+                    <div class="step-title">컨트랙트를 배포하세요</div>
+                    <div class="step-item"><span class="step-num">1</span> 코드를 확인하고 작성합니다.</div>
+                    <div class="step-item"><span class="step-num">2</span> Compile 버튼을 클릭합니다.</div>
+                    <div class="step-item"><span class="step-num">3</span> Deploy 버튼을 클릭합니다.</div>
+                </div>
+            `;
+        }
+
+        // --- Editor Highlights ---
+        function escapeHtml(str) { return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+        function tokenizeAndHighlight(code) {
+            let result = '', i = 0;
+            const keywords = ['pragma', 'solidity', 'contract', 'function', 'returns', 'public', 'private', 'external', 'internal', 'view', 'pure', 'payable', 'memory', 'storage', 'calldata', 'return'];
+            const types = ['string', 'int', 'uint', 'int256', 'uint256', 'bool', 'address', 'bytes'];
+            while (i < code.length) {
+                let text = code.substring(i);
+                let match = text.match(/^(\/\/.*)/); if (match) { result += `<span class="token-comment">${escapeHtml(match[0])}</span>`; i += match[0].length; continue; }
+                match = text.match(/^("[^"]*"|'[^']*')/); if (match) { result += `<span class="token-string">${escapeHtml(match[0])}</span>`; i += match[0].length; continue; }
+                match = text.match(/^([a-zA-Z_]\w*)/);
+                if (match) {
+                    let word = match[0];
+                    if (keywords.includes(word)) result += `<span class="token-keyword">${word}</span>`;
+                    else if (types.includes(word)) result += `<span class="token-type">${word}</span>`;
+                    else if (text.substring(word.length).match(/^\s*\(/)) result += `<span class="token-function">${word}</span>`;
+                    else result += word;
+                    i += word.length; continue;
+                }
+                match = text.match(/^(\d+)/); if (match) { result += `<span class="token-number">${match[0]}</span>`; i += match[0].length; continue; }
+                match = text.match(/^(\s+)/); if (match) { result += match[0]; i += match[0].length; continue; }
+                result += escapeHtml(text[0]); i++;
+            }
+            return result + '\n';
+        }
+
+        function updateEditor() {
+            const code = editor.value;
+            highlightLayer.innerHTML = tokenizeAndHighlight(code);
+            const lines = code.split('\n').length;
+            lineNumbers.innerHTML = Array(lines).fill(0).map((_, i) => i + 1).join('<br>');
+            localStorage.setItem(`solidity_code_${currentTab}`, code);
+            
+            isCompiled = false; deployBtn.disabled = true;
+            renderPreDeployUI(); 
+            updateCursorPos();
+        }
+
+        editor.addEventListener('scroll', () => { highlightLayer.scrollTop = editor.scrollTop; highlightLayer.scrollLeft = editor.scrollLeft; lineNumbers.scrollTop = editor.scrollTop; });
+        function updateCursorPos() { let pos = editor.selectionStart; let lines = editor.value.substring(0, pos).split('\n'); cursorPos.innerText = `줄 ${lines.length}, 열 ${lines[lines.length - 1].length + 1}`; }
+        editor.addEventListener('keyup', updateCursorPos); editor.addEventListener('click', updateCursorPos);
+        editor.addEventListener('keydown', function(e) { if (e.key === 'Tab') { e.preventDefault(); let s = this.selectionStart, end = this.selectionEnd; this.value = this.value.substring(0, s) + "    " + this.value.substring(end); this.selectionStart = this.selectionEnd = s + 4; updateEditor(); }});
+        editor.addEventListener('input', updateEditor);
+        
+        function resetCode() { 
+            if(confirm('초기화하시겠습니까?')) { 
+                editor.value = defaultCodes[currentTab]; updateEditor(); 
+                showToast('success', '코드가 초기화되었습니다.');
+                addLog('info', '에디터 코드 초기화됨');
+            } 
+        }
+        function copyCode() { 
+            navigator.clipboard.writeText(editor.value).then(() => {
+                showToast('success', '복사되었습니다.');
+                addLog('info', '클립보드에 코드 복사됨');
+            }); 
+        }
+
+        // Tabs
+        document.querySelectorAll('.tab-btn').forEach(btn => { 
+            btn.addEventListener('click', (e) => { 
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active')); 
+                e.target.closest('.tab-btn').classList.add('active'); 
+                currentTab = e.target.closest('.tab-btn').dataset.tab; 
+                loadTab(currentTab); 
+            }); 
+        });
+
+        function loadTab(tab) { 
+            const saved = localStorage.getItem(`solidity_code_${tab}`); 
+            editor.value = saved !== null ? saved : defaultCodes[tab]; 
+            guideContent.innerHTML = guides[tab]; 
+            renderPreDeployUI();
+            updateEditor(); 
+            addLog('info', `탭 변경: ${tab}`);
+        }
+
+        // === 🚀 Regex 기반 Solidity Parser ===
+        function compileCode() {
+            const code = editor.value;
+            
+            if (!/pragma solidity/.test(code)) { 
+                showToast('error', 'Compile Error: pragma 누락');
+                addLog('error', 'Compile Error', { Detail: "'pragma solidity' 선언이 누락되었습니다."});
+                return; 
+            }
+            const contractMatch = code.match(/contract\s+(\w+)\s*\{/);
+            if (!contractMatch) { 
+                showToast('error', 'Compile Error: contract 파싱 실패');
+                addLog('error', 'Compile Error', { Detail: "contract 키워드 및 중괄호를 확인하세요."});
+                return; 
+            }
+            
+            const contractName = contractMatch[1];
+            const cleanCode = code.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
+            
+            let parsedVars = [];
+            let parsedFuncs = [];
+
+            const varRegex = /(string|int|uint|int256|uint256|bool|address)\s+(public|private|internal)?\s+(\w+)(?:\s*=\s*(.*?))?\s*;/g;
+            let vMatch;
+            while ((vMatch = varRegex.exec(cleanCode)) !== null) {
+                let valStr = vMatch[4] ? vMatch[4].trim().replace(/^['"]|['"]$/g, '') : '';
+                parsedVars.push({ type: vMatch[1], visibility: vMatch[2] || 'internal', name: vMatch[3], value: valStr });
+            }
+
+            const funcRegex = /function\s+(\w+)\s*\((.*?)\)\s*(public|private|external|internal)?\s*(view|pure|payable)?\s*(?:returns\s*\((.*?)\))?\s*\{\s*([^}]*)\s*\}/g;
+            let fMatch;
+            while ((fMatch = funcRegex.exec(cleanCode)) !== null) {
+                parsedFuncs.push({
+                    name: fMatch[1], params: fMatch[2].trim(), visibility: fMatch[3] || 'internal', 
+                    mutability: fMatch[4] || 'nonpayable', returns: fMatch[5] || '', body: fMatch[6].trim()
+                });
+            }
+
+            parsedContractABI = { contractName, vars: parsedVars, funcs: parsedFuncs };
+
+            isCompiled = true; deployBtn.disabled = false;
+            showToast('success', '컴파일 성공!');
+            addLog('success', `Compiled: ${contractName}`, {
+                Variables: parsedVars.length,
+                Functions: parsedFuncs.length
+            });
+        }
+
+        // === Deploy ===
+        function deployContract() {
+            if (!isCompiled || !parsedContractABI) return;
+            const txResult = simulateTransaction('deploy');
+            if(!txResult) return;
+
+            contractState = {};
+            parsedContractABI.vars.forEach(v => {
+                if(v.type.includes('int')) contractState[v.name] = parseInt(v.value) || 0;
+                else contractState[v.name] = v.value || "";
+            });
+
+            const contractAddr = "0x" + Math.random().toString(16).slice(2, 14).toUpperCase() + "...";
+
+            showToast('success', '컨트랙트 배포 완료');
+            addLog('tx', `Deploy: ${parsedContractABI.contractName}`, {
+                'Tx Hash': txResult.hash,
+                'Address': contractAddr,
+                'Block': txResult.block,
+                'Gas Used': `${txResult.gasUsed} (${txResult.gasFeeETH} ETH)`
+            });
+            
+            renderDynamicUI(contractAddr);
+            markTabComplete(); // 배포만으로 완료 처리 가능 (기본 미션 달성)
+        }
+
+        // === UI 렌더링 ===
+        function renderDynamicUI(addr) {
+            let html = `<div class="contract-card animate-slide-up">
+                <div class="contract-title">${parsedContractABI.contractName} <span class="contract-addr">at ${addr}</span></div>`;
+
+            // State Viz
+            html += `<div class="state-viz-section"><div class="section-header">[상태 변수 시각화 (Storage)]</div><div id="state-viz-container">`;
+            if (parsedContractABI.vars.length === 0) {
+                html += `<div style="color:var(--text-muted); font-size:12px; font-style:italic;">상태 변수가 없습니다.</div>`;
+            } else {
+                parsedContractABI.vars.forEach(v => {
+                    let val = contractState[v.name] !== undefined ? contractState[v.name] : v.value;
+                    let badgeClass = v.visibility === 'public' ? 'badge-public' : 'badge-private';
+                    html += `<div class="state-var-row" id="state-viz-${v.name}">
+                                <span class="badge ${badgeClass}">${v.visibility}</span>
+                                <span style="color:var(--text-code); margin-right:5px;">${v.type}</span>
+                                <span style="color:var(--text-main);">${v.name}</span>
+                                <span class="state-val">${val === '' ? '""' : val}</span>
+                             </div>`;
+                });
+            }
+            html += `</div></div>`;
+
+            // Interactions
+            html += `<div class="section-header">[함수 호출 (Interaction)]</div>`;
+
+            parsedContractABI.vars.forEach(v => {
+                if (v.visibility === 'public') {
+                    html += `<div class="func-row"><button class="func-btn" onclick="executeRead('${v.name}', 'var')">${v.name} <span style="font-size:10px; opacity:0.7;">(getter)</span></button></div>`;
+                }
+            });
+
+            parsedContractABI.funcs.forEach(f => {
+                if (f.visibility === 'public' || f.visibility === 'external') {
+                    if (f.mutability === 'view' || f.mutability === 'pure') {
+                        html += `<div class="func-row"><button class="func-btn" onclick="executeRead('${f.name}', 'func')">${f.name}</button></div>`;
+                    } else {
+                        let inputsHtml = '';
+                        let paramIds = [];
+                        if (f.params) {
+                            f.params.split(',').forEach((p, idx) => {
+                                let pParts = p.trim().split(/\s+/);
+                                let pName = pParts[pParts.length - 1]; 
+                                let inputId = `input-${f.name}-${idx}`;
+                                paramIds.push(`{id: '${inputId}', name: '${pName}'}`);
+                                inputsHtml += `<input type="text" id="${inputId}" class="interact-input" placeholder="${p.trim()}">`;
+                            });
+                        }
+                        html += `<div class="func-row">
+                                    <div class="func-row-inputs">${inputsHtml}</div>
+                                    <button class="func-btn write" onclick="executeWrite('${f.name}', [${paramIds.map(p=>p.id).join(',')}], [${paramIds.map(p=>`'${p.name}'`).join(',')}])">${f.name}</button>
+                                 </div>`;
+                    }
+                }
+            });
+            html += `</div>`;
+            deployedArea.innerHTML = html;
+        }
+
+        function updateStateViz() {
+            parsedContractABI.vars.forEach(v => {
+                let el = document.getElementById(`state-viz-${v.name}`);
+                if (el) {
+                    let valEl = el.querySelector('.state-val');
+                    let actualVal = contractState[v.name];
+                    let displayVal = actualVal === '' ? '""' : actualVal;
+                    
+                    if (valEl.innerText !== String(displayVal)) {
+                        valEl.innerText = displayVal;
+                        el.classList.remove('flash-update');
+                        void el.offsetWidth;
+                        el.classList.add('flash-update');
+                    }
+                }
+            });
+        }
+
+        // --- Execute Functions ---
+        function executeRead(name, type) {
+            let resultVal = "";
+            let resultType = "";
+
+            if (type === 'var') {
+                resultVal = contractState[name];
+                resultType = typeof resultVal === 'number' ? 'int256' : 'string';
+            } else if (type === 'func') {
+                let fDef = parsedContractABI.funcs.find(f => f.name === name);
+                if (fDef) {
+                    let retMatch = fDef.body.match(/return\s+(.*?);/);
+                    if (retMatch) {
+                        let rawReturn = retMatch[1].trim();
+                        if (/^["'].*["']$/.test(rawReturn)) { resultVal = rawReturn.replace(/['"]/g, ''); resultType = 'string'; } 
+                        else if (rawReturn === 'true' || rawReturn === 'false') { resultVal = rawReturn === 'true'; resultType = 'bool'; }
+                        else if (!isNaN(rawReturn)) { resultVal = Number(rawReturn); resultType = 'int256'; } 
+                        else {
+                            resultVal = contractState[rawReturn];
+                            if(resultVal === undefined) resultVal = "(Error: State NotFound)";
+                            resultType = typeof resultVal === 'number' ? 'int256' : 'string';
+                        }
+                    } else { resultVal = "void"; }
+                }
+            }
+            
+            showToast('info', `[Call] ${name} -> ${resultVal}`);
+            addLog('info', `[Call] ${name}()`, { Result: resultVal, Type: resultType, Fee: 'Free (Local Call)' });
+            markTabComplete();
+        }
+
+        function executeWrite(funcName, inputIds, paramNames) {
+            let inputValues = inputIds.map(id => document.getElementById(id).value);
+            if(inputValues.some(p => p === '')) { showToast('warning', "파라미터를 입력하세요."); return; }
+
+            const txResult = simulateTransaction('write');
+            if(!txResult) return;
+
+            let fDef = parsedContractABI.funcs.find(f => f.name === funcName);
+            let stateChanges = [];
+
+            if (fDef) {
+                let assignMatches = fDef.body.matchAll(/([a-zA-Z_]\w*)\s*=\s*(.*?);/g);
+                for(let match of assignMatches) {
+                    let targetVar = match[1];
+                    let expression = match[2].trim();
+                    let evalExpr = expression;
+
+                    paramNames.forEach((pName, idx) => {
+                        let val = inputValues[idx];
+                        let safeVal = isNaN(val) ? `"${val}"` : val;
+                        evalExpr = evalExpr.replace(new RegExp('\\b' + pName + '\\b', 'g'), safeVal);
+                    });
+
+                    Object.keys(contractState).forEach(sVar => {
+                        let sVal = contractState[sVar];
+                        let safeSVal = isNaN(sVal) ? `"${sVal}"` : sVal;
+                        evalExpr = evalExpr.replace(new RegExp('\\b' + sVar + '\\b', 'g'), safeSVal);
+                    });
+
+                    try {
+                        let finalResult = eval(evalExpr);
+                        let oldVal = contractState[targetVar];
+                        contractState[targetVar] = finalResult;
+                        stateChanges.push(`${targetVar}: ${oldVal} → ${finalResult}`);
+                    } catch(e) {
+                        let fallbackVal = isNaN(inputValues[0]) ? inputValues[0] : Number(inputValues[0]);
+                        let oldVal = contractState[targetVar];
+                        contractState[targetVar] = fallbackVal;
+                        stateChanges.push(`${targetVar}: ${oldVal} → ${fallbackVal} (Fallback)`);
+                    }
+                }
+            }
+
+            updateStateViz();
+            markTabComplete();
+
+            showToast('success', `트랜잭션 성공: ${funcName}`);
+            addLog('tx', `[Tx] ${funcName}(${inputValues.join(', ')})`, {
+                Hash: txResult.hash,
+                Changes: stateChanges.length > 0 ? stateChanges.join(', ') : 'None',
+                Block: txResult.block,
+                'Gas Used': `${txResult.gasUsed} (${txResult.gasFeeETH} ETH)`
+            });
+        }
+
+        // Init
+        initEngineUI();
+        updateProgressUI();
+        handleHash();
+    </script>
+</body>
+</html>
